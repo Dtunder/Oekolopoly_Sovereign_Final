@@ -24,7 +24,7 @@ nn.LSTM.__init__ = patched_lstm_init
 from gymcts.gymcts_agent import GymctsAgent
 from gymcts.gymcts_action_history_wrapper import ActionHistoryMCTSGymEnvWrapper
 from gymcts.gymcts_deepcopy_wrapper import DeepCopyMCTSGymEnvWrapper
-from oeko_core.envs.oeko_env import OekoEnv
+from oeko_core.env.oeko_env import OekoEnv
 from wrappers import OekoActionBuilderWrapper
 from sb3_contrib import RecurrentPPO
 
