@@ -51,15 +51,17 @@ if os.path.join(ROOT_DIR, "src") not in sys.path:
 os.chdir(ROOT_DIR) # Force working directory to script location
 
 # Module Bridge for Compatibility
-import oeko_core.envs.oeko_env as oeko_env
+import oeko_core.env.oeko_env as oeko_env
 sys.modules['oeko_core.oeko_core'] = oeko_env
+sys.modules['oekolopoly.oekolopoly'] = oeko_env
+sys.modules['oekolopoly.env'] = oeko_env
 
 # Manual Gym Registration
 from gymnasium.envs.registration import register
 try:
     register(
         id='oeko_core-v2',
-        entry_point='oeko_core.envs.oeko_env:OekoEnv',
+        entry_point='oeko_core.env.oeko_env:OekoEnv',
     )
 except:
     pass
@@ -418,11 +420,10 @@ class Game:
         # Lazy Load Torch to prevent hangs
         torch, RecurrentPPO = lazy_load_torch()
         
-        model_path = os.path.join(ROOT_DIR, "sota_recurrent_champion.zip")
-        if not os.path.exists(model_path):
-            logger.error(f"CRITICAL: Model file {model_path} not found!")
+        if not os.path.exists(MODEL_PATH):
+            logger.error(f"CRITICAL: Model file {MODEL_PATH} not found!")
             sys.exit(1)
-        self.agent = RecurrentPPO.load(model_path, device='cpu')
+        self.agent = RecurrentPPO.load(MODEL_PATH, device='cpu')
         self.lstm_states = None
         self.episode_starts = np.ones((1,), dtype=bool)
         self.current_action = [0, 0, 0, 0, 0, 0]
