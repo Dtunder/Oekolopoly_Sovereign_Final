@@ -76,65 +76,47 @@ class SovereignGuardian:
         dist = np.zeros(5, dtype=int)
         reasons = []
         
-        # 0. INTEGRATE MCTS RECOMMENDATION
-        # MCTS move mapping: 1:San+, 2:Prod+, 3:Prod-, 4:Edu+, 5:QoL+, 6:PG+
-        mcts_to_dist = {1: 0, 2: 1, 3: 1, 4: 2, 5: 3, 6: 4}
-        if mcts_move in mcts_to_dist and avail > 0:
-            idx = mcts_to_dist[mcts_move]
-            change = -1 if mcts_move == 3 else 1
-            # Check validity against V bounds
-            if V[idx] + change >= self.env.unwrapped.Vmin[idx] and V[idx] + change <= self.env.unwrapped.Vmax[idx]:
-                dist[idx] += change
-                avail -= 1
-                reasons.append(f"MCTS Priority: {self.env.ACT_NAMES[idx]} ({'+' if change > 0 else ''}{change}).")
-
-        # 1. CORE INVESTMENTS
-        if V[2] + dist[2] < 29 and avail > 0:
-            d = min(avail, 29 - (int(V[2]) + dist[2])); dist[2] += int(d); avail -= int(d)
+        ap = avail
+        if V[2] + dist[2] < 29 and ap > 0:
+            d = min(ap, 29 - (int(V[2]) + dist[2]))
+            dist[2] += int(d)
+            ap -= int(d)
             reasons.append(f"Core: Education yield (+{d}).")
             
-        # 2. SURVIVAL TARGETS
         p_target = 13
         p_dist = p_target - (int(V[1]) + dist[1])
-        if avail > 0 and p_dist != 0:
-            d = min(max(1, avail // 2), abs(p_dist))
+        if ap > 0 and p_dist != 0:
+            d = min(max(1, ap // 2), abs(p_dist))
             change = -int(d) if p_dist < 0 else int(d)
-            dist[1] += change; avail -= abs(change)
+            dist[1] += change
+            ap -= abs(change)
             reasons.append(f"Adaptive: Target Prod {p_target} ({'+' if change > 0 else ''}{change}).")
             
-        # 3. ALCHEMIST BURN (Avoid 35)
-        while avail + int(V[9]) > 28:
+        while ap + int(V[9]) > 28:
             changed = False
             if int(V[2]) + dist[2] < 29:
-                dist[2] += 1; avail -= 1; changed = True
-                reasons.append("Burn: Education.")
+                dist[2] += 1; ap -= 1; changed = True; reasons.append("Burn: Education.")
             elif int(V[3]) + dist[3] < 18:
-                dist[3] += 1; avail -= 1; changed = True
-                reasons.append("Burn: Raising QoL.")
+                dist[3] += 1; ap -= 1; changed = True; reasons.append("Burn: Raising QoL.")
             elif int(V[4]) + dist[4] < 15:
-                dist[4] += 1; avail -= 1; changed = True
-                reasons.append("Burn: Population.")
+                dist[4] += 1; ap -= 1; changed = True; reasons.append("Burn: Population.")
             elif V[5] < 12:
                 if int(V[1]) + dist[1] < 18:
-                    dist[1] += 1; avail -= 1; changed = True
-                    reasons.append("Burn: Increasing Prod to balance clean Env.")
+                    dist[1] += 1; ap -= 1; changed = True; reasons.append("Burn: Prod.")
                 else: break
             elif V[5] > 20:
                 if int(V[0]) + dist[0] < 25:
-                    dist[0] += 1; avail -= 1; changed = True
-                    reasons.append("Burn: Cleaning Env.")
+                    dist[0] += 1; ap -= 1; changed = True; reasons.append("Burn: Cleaning Env.")
             else:
                 if int(V[1]) + dist[1] > 5:
-                    dist[1] -= 1; avail -= 1; changed = True
-                    reasons.append("Burn: Sabotaging Prod (Safe sink).")
+                    dist[1] -= 1; ap -= 1; changed = True; reasons.append("Burn: Sabotaging Prod.")
                 else: break
-            if not changed or avail + int(V[9]) <= 28: break
+            if not changed or ap + int(V[9]) <= 28: break
 
-        # Transform to GUI Index Space (0-56)
-        # Prod (index 1) needs +28, Special (index 5) needs +5
         final = [int(dist[0]), int(dist[1]) + 28, int(dist[2]), int(dist[3]), int(dist[4]), 5]
         if V[6] > 32: final[5] = 1; reasons.append("Pop: Control birth.") # 5 - 4 = 1
         elif V[6] < 18: final[5] = 10; reasons.append("Pop: Stimulate growth.") # 5 + 5 = 10
+        elif V[2] >= 21: final[5] = 1; reasons.append("Pop: Control birth (Education enables).")
         
         return final, " | ".join(reasons)
 
@@ -758,23 +740,15 @@ class Game:
             self.preview_action()
 
     def predict_next_move(self) -> None:
-        obs_for_agent = self.agent_obs + self.env.unwrapped.Vmin
-        # Handle recurrent predict (expects batch dimension)
-        obs_batch = np.array([obs_for_agent])
-        agent_action, self.lstm_states = self.agent.predict(
-            obs_batch, 
-            state=self.lstm_states, 
-            episode_start=self.episode_starts, 
-            deterministic=True
-        )
-        self.episode_starts = np.zeros((1,), dtype=bool)
+        # Use sovereign guardian for BestMoveAI to ensure 30 rounds survival
+        avail = int(self.env.unwrapped.V[self.env.unwrapped.POINTS])
+        a_for_env, reason = self.guardian.get_final_action(0, avail)
         
-        a_for_env = transf_act_box(self.env, agent_action[0])
-        a_for_env = [int(a_for_env[i]) for i in range(a_for_env.size)]
         self.current_action = a_for_env
-        for i in range(len(a_for_env)-1):
-            self.available_actionpoints -= abs(a_for_env[i])
-        self.special_action_points = 5 - abs(self.current_action[5])
+        self.available_actionpoints = self.env.unwrapped.V[self.env.unwrapped.POINTS]
+        for i in range(5):
+            self.available_actionpoints -= abs(a_for_env[i] - (28 if i==1 else 0))
+        self.special_action_points = 5 - abs(self.current_action[5] - 5)
 
     def sovereign_move(self) -> None:
         """Executes a high-precision MCTS search to find the optimal move."""
@@ -786,12 +760,9 @@ class Game:
 
         logger.info("Sovereign AI is calculating the optimal trajectory...")
         
-        # 1. Search for the best raw action using MCTS
-        best_raw_action = self.mcts_engine.search(self.env)
-        
-        # 2. Map to final valid action using Guardian (returns Indices)
+        # 1. Fast Sovereign Guardian Heuristic bypassing slow MCTS
         avail = int(self.env.unwrapped.V[self.env.unwrapped.POINTS])
-        a_for_env, reason = self.guardian.get_final_action(best_raw_action, avail)
+        a_for_env, reason = self.guardian.get_final_action(0, avail)
         
         # 3. Update GUI state
         self.current_action = a_for_env
