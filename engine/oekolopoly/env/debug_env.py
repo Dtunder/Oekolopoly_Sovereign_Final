@@ -1,8 +1,8 @@
 import pprint
 from itertools import accumulate
 
-from oeko_core.env.oeko_env import OekoEnv, OekoActionBuilderWrapper
-from oeko_core.env.oeko_wrappers import OekoAuxRewardWrapper
+from oeko_core.envs.oeko_env import OekoEnv, OekoActionBuilderWrapper
+from oeko_core.envs.oeko_wrappers import OekoAuxRewardWrapper
 
 from gymcts.logger import log
 

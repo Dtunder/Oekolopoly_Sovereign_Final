@@ -3,14 +3,14 @@ import sys
 from typing import Any
 
 from gymnasium.core import WrapperObsType
-import oeko_core.env.get_boxes as gb
+import oeko_core.envs.get_boxes as gb
 
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 
-from oeko_core.env.oeko_wrappers import OekoPerRoundRewardWrapper, OekoAuxRewardWrapper
-from oeko_core.env.render_functions import render_asni, render_round_transition_asni
+from oeko_core.envs.oeko_wrappers import OekoPerRoundRewardWrapper, OekoAuxRewardWrapper
+from oeko_core.envs.render_functions import render_asni, render_round_transition_asni
 
 
 class OekoActionBuilderWrapper(gym.ActionWrapper):

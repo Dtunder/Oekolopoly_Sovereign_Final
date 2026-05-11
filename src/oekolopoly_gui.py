@@ -400,7 +400,7 @@ class Game:
         # Lazy Load Torch to prevent hangs
         torch, RecurrentPPO = lazy_load_torch()
         
-        model_path = os.path.join(ROOT_DIR, "sota_recurrent_champion.zip")
+        model_path = os.path.join(ROOT_DIR, "brain", "sota_recurrent_champion.zip")
         if not os.path.exists(model_path):
             logger.error(f"CRITICAL: Model file {model_path} not found!")
             sys.exit(1)

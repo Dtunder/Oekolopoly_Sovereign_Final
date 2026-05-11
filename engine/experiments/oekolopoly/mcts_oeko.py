@@ -9,8 +9,8 @@ from gymcts.gymcts_agent import GymctsAgent
 from gymcts.gymcts_deepcopy_wrapper import DeepCopyMCTSGymEnvWrapper
 from gymnasium.core import WrapperActType, WrapperObsType
 
-from oeko_core.env.oeko_env import OekoEnv, OekoActionBuilderWrapper
-from oeko_core.env.oeko_wrappers import OekoAuxRewardWrapper
+from oeko_core.envs.oeko_env import OekoEnv, OekoActionBuilderWrapper
+from oeko_core.envs.oeko_wrappers import OekoAuxRewardWrapper
 experiment_sweep_config = {
     'method': 'grid',
     'metric': {

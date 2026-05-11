@@ -1,7 +1,7 @@
 from gymcts.gymcts_agent import GymctsAgent
 from gymcts.gymcts_action_history_wrapper import ActionHistoryMCTSGymEnvWrapper
 
-from oeko_core.env.oeko_env import OekoEnv, OekoActionBuilderWrapper
+from oeko_core.envs.oeko_env import OekoEnv, OekoActionBuilderWrapper
 
 if __name__ == '__main__':
     env = OekoEnv(render_mode="ansi")

@@ -10,12 +10,12 @@ from stable_baselines3.common.env_util import make_vec_env
 import gymnasium
 from stable_baselines3.common.noise import NormalActionNoise
 
-from oeko_core.env.oeko_env import OekoEnv, OekoActionBuilderWrapper
-from oeko_core.env.oeko_wrappers import OekoAuxRewardWrapper
+from oeko_core.envs.oeko_env import OekoEnv, OekoActionBuilderWrapper
+from oeko_core.envs.oeko_wrappers import OekoAuxRewardWrapper
 
 gymnasium.register(
     id="OekoEnv-v0",
-    entry_point="oeko_core.env.oeko_env:OekoEnv",
+    entry_point="oeko_core.envs.oeko_env:OekoEnv",
 )
 
 
