@@ -1,5 +1,5 @@
-# import oeko_core.env.get_boxes as gb
-from oeko_core.env.get_boxes2 import GetBoxes as gb
+# import oeko_core.envs.get_boxes as gb
+from oeko_core.envs.get_boxes2 import GetBoxes as gb
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np

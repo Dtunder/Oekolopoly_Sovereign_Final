@@ -6,5 +6,5 @@ from gymnasium.envs.registration import register
 
 register(
     id='oeko_core-v2',
-    entry_point='oeko_core.env:OekoEnv',
+    entry_point='oeko_core.envs:OekoEnv',
 )
