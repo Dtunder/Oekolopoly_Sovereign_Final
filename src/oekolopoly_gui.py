@@ -105,6 +105,7 @@ class SovereignGuardian:
                     dist[1] += 1; ap -= 1; changed = True; reasons.append("Burn: Prod.")
                 else: break
             elif V[5] > 20:
+                if V[3] >= 20: break
                 if int(V[0]) + dist[0] < 25:
                     dist[0] += 1; ap -= 1; changed = True; reasons.append("Burn: Cleaning Env.")
             else:
@@ -113,10 +114,19 @@ class SovereignGuardian:
                 else: break
             if not changed or ap + int(V[9]) <= 28: break
 
+        if V[3] >= 20 and ap > 0:
+            d = min(ap, 29 - (int(V[4]) + dist[4]))
+            if d > 0:
+                dist[4] += int(d)
+                ap -= int(d)
+                reasons.append(f"Burn: High QoL safety -> Pop Growth (+{d}).")
+
         final = [int(dist[0]), int(dist[1]) + 28, int(dist[2]), int(dist[3]), int(dist[4]), 5]
         if V[6] > 32: final[5] = 1; reasons.append("Pop: Control birth.") # 5 - 4 = 1
         elif V[6] < 18: final[5] = 10; reasons.append("Pop: Stimulate growth.") # 5 + 5 = 10
-        elif V[2] >= 21: final[5] = 1; reasons.append("Pop: Control birth (Education enables).")
+        elif V[2] >= 21:
+            if V[3] >= 24: final[5] = 10; reasons.append("Pop: Stimulate growth to lower QoL.")
+            else: final[5] = 1; reasons.append("Pop: Control birth (Education enables).")
         
         return final, " | ".join(reasons)
 
