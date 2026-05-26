@@ -1,0 +1,23 @@
+name: Test
+
+on: [push]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Run Tests
+        run: |
+          if [ -d "tests" ]; then
+            python -m pytest tests/
+          else
+            python src/main.py
+            if [ $? -ne 0 ]; then
+              exit 1
+            fi
+          fi

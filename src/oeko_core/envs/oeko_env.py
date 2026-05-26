@@ -67,15 +67,25 @@ class OekoEnv(gym.Env):
 
     OBS_NAMES = V_NAMES[:-2]
 
-    def __init__(self, render_mode=None, language="en"):
+    _dtl_cache = {}
+    _etl_cache = {}
+
+    def __init__(self, render_mode=None, language="en", max_rounds=30):
 
         self.render_mode = render_mode
+        self.max_rounds = max_rounds
         self.window = None
         self.clock = None
         self.viewer_w = None
         self.viewer_h = None
-        self.dtl = dtl = dict_translate(language)
-        self.etl = etl = env_translate(language)
+        
+        if language not in OekoEnv._dtl_cache:
+            OekoEnv._dtl_cache[language] = dict_translate(language)
+        if language not in OekoEnv._etl_cache:
+            OekoEnv._etl_cache[language] = env_translate(language)
+            
+        self.dtl = OekoEnv._dtl_cache[language]
+        self.etl = OekoEnv._etl_cache[language]
         # print("TEST DTL: " + dtl["APoints"])
 
         self.last_v = None
@@ -513,7 +523,7 @@ class OekoEnv(gym.Env):
                     self.V[i] = max(self.Vmin[i], min(self.Vmax[i], self.V[i]))
                     self.done = True
 
-        if self.V[self.ROUND] == 30:
+        if self.V[self.ROUND] == self.max_rounds:
             self.done = True
             self.done_info = self.etl["MaxNumRoundsReached"]
             self.done_reason_detail = f" {self.dtl["Round"]} {self.V[self.ROUND]}"
@@ -558,14 +568,14 @@ class OekoEnv(gym.Env):
         # if clipping:
         #     assert self.observation_space.contains(self.obs), f"obs not in observation_space: obs={self.obs}"
 
-        if self.V[self.ROUND] in range(10, 31):
+        if self.V[self.ROUND] in range(10, self.max_rounds + 1):
             self.balance = self.balance_always
             self.balance_numerator = self.balance_numerator_always
         else:
             self.balance = 0
             self.balance_numerator = 0
 
-        if self.done and self.V[self.ROUND] in range(10, 31):
+        if self.done and self.V[self.ROUND] in range(10, self.max_rounds + 1):
             reward = self.balance
         else:
             reward = 0
@@ -593,6 +603,18 @@ class OekoEnv(gym.Env):
 
     def set_v(self, init_v):
         self.init_v = init_v
+
+    def __deepcopy__(self, memo):
+        from copy import deepcopy
+        cls = self.__class__
+        result = cls.__new__(cls)
+        memo[id(self)] = result
+        for k, v in self.__dict__.items():
+            if k in ['dtl', 'etl']:
+                setattr(result, k, v) # Shallow copy for translation dicts
+            else:
+                setattr(result, k, deepcopy(v, memo))
+        return result
 
     def reset(self, options=None, seed=None):
         if options is not None and "v" in options:

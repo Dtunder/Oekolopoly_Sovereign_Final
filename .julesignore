@@ -1,0 +1,17 @@
+# Ignore large binary models
+brain/sota_recurrent_champion.zip
+*.zip
+
+# Ignore heavy media assets
+assets/
+*.jpg
+*.png
+*.gif
+*.ico
+
+# Ignore standard python caches
+__pycache__/
+*.pyc
+
+# Ignore git folder
+.git/

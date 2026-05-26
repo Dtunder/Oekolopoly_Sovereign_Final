@@ -12,17 +12,34 @@ def patched_lstm_init(self, input_size, hidden_size, *args, **kwargs):
 nn.LSTM.__init__ = patched_lstm_init
 
 # Priority paths for Nasuta's original work
-NASUTA_ROOT = r"G:\Meine Ablage\oeko_core2\gymcts-games-main\gymcts-games-main\src"
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NASUTA_ROOT = os.path.join(ROOT_DIR, "reference_nasuta_gymcts", "gymcts-games-main", "src")
 if NASUTA_ROOT not in sys.path:
     sys.path.insert(0, NASUTA_ROOT)
 
 # Standard MCTS Imports for oeko_core
 from oeko_core.envs.oeko_env import OekoEnv
 
+# Register env if not already registered (allows standalone use of mcts_planner)
+from gymnasium.envs.registration import register as _gym_register
+try:
+    _gym_register(id='oeko_core-v2', entry_point='oeko_core.envs.oeko_env:OekoEnv')
+except Exception:
+    pass  # Already registered
+
 # GLOBAL SOVEREIGN COMPONENTS (Avoids DeepCopy overhead)
 _GLOBAL_SOVEREIGN_MODEL = None
 
 import time
+import logging
+# Silence the per-move MCTS "DEEP THINKING TREE" INFO spam (perf + clean sweep output).
+logging.getLogger("MCTS").setLevel(logging.WARNING)
+
+# ROLLOUT HORIZON CAP: how many rounds each MCTS simulation rolls out before scoring.
+# Was hardcoded 30 (every simulation played a FULL game -> ~minutes/move on CPU, sweep infeasible).
+# The OUTER benchmark loop still plays the full 30-round death-allowed game; only the internal
+# planning depth is bounded. Tunable via env var for the multi-seed sweep.
+_ROLLOUT_HORIZON = int(os.environ.get("ROLLOUT_HORIZON", "8"))
 
 def guided_rollout_wrapper(self_wrapper):
     """Uses a FAST heuristic for massive simulation throughput."""
@@ -30,58 +47,68 @@ def guided_rollout_wrapper(self_wrapper):
         temp_env = self_wrapper.env.unwrapped
         total_reward = 0
         d_done = False
-        steps = 0
-        
-        while not d_done and steps < 30:
+        rounds_played = 0  # FIX: count ROUNDS not individual AP allocations
+
+        while not d_done and rounds_played < _ROLLOUT_HORIZON:
             V = temp_env.V
             # SYNC FIX: Access the wrapper's internal AP tracker if available
             if hasattr(self_wrapper, '_available_action_points'):
                 avail = int(self_wrapper._available_action_points)
             else:
                 avail = int(V[9])
-            
+
             if temp_env.done:
+                d_done = True
                 break
-                
+
             valid_actions = self_wrapper.get_valid_actions()
-            if not valid_actions: break
-            
+            if not valid_actions:
+                d_done = True
+                break
+
             # HEURISTIC SELECTION (Survival-First Sovereign Logic)
             if avail > 0:
                 # 1. CRITICAL PROTECTION: Quality of Life (Protects Politics/Stability)
                 if 5 in valid_actions and V[3] < 15: move = 5
-                # 2. SYSTEMIC STABILITY: Production (Protects Economy/Politics)
-                elif 2 in valid_actions and V[7] < 10: move = 2
+                # 2. SYSTEMIC STABILITY: Production (build it up if low) — FIX: was V[7] (Politics), must be V[1]
+                elif 2 in valid_actions and V[1] < 10: move = 2
                 # 3. ENVIRONMENTAL RECOVERY: Sanitation
                 elif 1 in valid_actions and V[5] < 15: move = 1
                 # 4. EDUCATION (Long-term)
                 elif 4 in valid_actions and V[2] < 15: move = 4
-                else: 
+                else:
                     # If stable, diversify
                     investments = [a for a in valid_actions if a != 0]
                     move = np.random.choice(investments) if investments else 0
             else:
                 move = 0 # Must end round
-            
+
             obs_ext, rew, term, trunc, info = self_wrapper.step(move)
-            
-            # Stability Reward
-            stability = 30 - (np.max(V[:8]) - np.min(V[:8]))
+
+            # FIX: Compute stability on V AFTER the step, not before
+            V_after = temp_env.V
+            stability = 30 - (np.max(V_after[:8]) - np.min(V_after[:8]))
             total_reward += stability + rew
-            if move == 0: total_reward += 10000 
-            
+            if move == 0:
+                total_reward += 10000
+                rounds_played += 1  # FIX: only increment round counter when round ends
+
             d_done = term or trunc
-            steps += 1
-            
-        if d_done and not (int(temp_env.V[8]) >= 30):
-            total_reward -= 2000000 
-            
+
+        # SURVIVAL MAXIMIZATION: Reward progress and apply hyperbolic penalty
+        total_reward += (rounds_played ** 2) * 5000
+        
+        target_rounds = getattr(temp_env, 'max_rounds', 30)
+        if d_done and not (int(temp_env.V[8]) >= target_rounds):
+            # Hyperbolic penalty: rewards surviving longer even if death is inevitable
+            total_reward -= 2000000 / (rounds_played + 1)
+
         return total_reward
     except Exception as e:
         return -5000000
 
 class SovereignMCTS:
-    def __init__(self, model, num_simulations=1000, render_tree=True):
+    def __init__(self, model, num_simulations=1000, render_tree=True, sovereign_mode=True):
         """
         Initializes the Sovereign MCTS Planner.
         
@@ -89,10 +116,12 @@ class SovereignMCTS:
             model: The RecurrentPPO model to use as a policy guide.
             num_simulations: How many 'futures' to simulate (Default 3000 for Nasuta-style deep thinking).
             render_tree: Whether to print the visual MCTS tree to console.
+            sovereign_mode: Whether to enable Humanity Limit and Industrial Cap restrictions.
         """
         self.model = model
         self.num_simulations = num_simulations
         self.render_tree = render_tree
+        self.sovereign_mode = sovereign_mode
 
     def search(self, env) -> int:
         """
@@ -107,7 +136,7 @@ class SovereignMCTS:
         # Import Nasuta's specialized MCTS components
         from gymcts.gymcts_agent import GymctsAgent
         from gymcts.gymcts_deepcopy_wrapper import DeepCopyMCTSGymEnvWrapper
-        from oeko_core.envs.oeko_env import OekoActionBuilderWrapper
+        from wrappers import OekoActionBuilderWrapper
         
         # 1. Wrap with ActionBuilder (Nasuta's translation layer)
         wrapped_env = OekoActionBuilderWrapper(sim_env)
@@ -134,27 +163,28 @@ class SovereignMCTS:
                 
             valid = [i for i, v in enumerate(mask) if v]
             
-            # SOVEREIGN GOVERNANCE: Humanity Protocol (Anti-Suicide Layer)
-            V_real = wrapped_env.env.unwrapped.V
-            
-            # 1. THE HUMANITY LIMIT: If QoL is dropping, we MUST invest in QoL (Action 5)
-            # If QoL < 12, we force a 1:1 balance with Production or absolute priority if < 8
-            if avail > 0:
-                if V_real[3] < 8:
-                    if 5 in valid: return [5] # Absolute survival
-                elif V_real[3] < 12:
-                    # Forced balance: If we just did Prod, we MUST do QoL
-                    last_actions = getattr(wrapped_env, '_current_action_dict', {})
-                    if last_actions.get("Production", 0) > last_actions.get("Quality of Life", 0):
-                        if 5 in valid: return [5]
-            
-            # 2. THE INDUSTRIAL CAP: Never spend more than 40% of AP on Production in one turn
-            # unless everything else is perfect.
-            if avail > 0 and 2 in valid:
-                prod_invested = getattr(wrapped_env, '_current_action_dict', {}).get("Production", 0)
-                total_ap_start = V_real[9] + prod_invested + getattr(wrapped_env, '_current_action_dict', {}).get("Sanitation", 0) # Approx
-                if prod_invested >= max(2, total_ap_start // 2.5):
-                    if 2 in valid: valid.remove(2) # Soft cap
+            if self.sovereign_mode:
+                # SOVEREIGN GOVERNANCE: Humanity Protocol (Anti-Suicide Layer)
+                V_real = wrapped_env.env.unwrapped.V
+                
+                # 1. THE HUMANITY LIMIT: If QoL is dropping, we MUST invest in QoL (Action 5)
+                # If QoL < 12, we force a 1:1 balance with Production or absolute priority if < 8
+                if avail > 0:
+                    if V_real[3] < 8:
+                        if 5 in valid: return [5] # Absolute survival
+                    elif V_real[3] < 12:
+                        # Forced balance: If we just did Prod, we MUST do QoL
+                        last_actions = getattr(wrapped_env, '_current_action_dict', {})
+                        if last_actions.get("Production", 0) > last_actions.get("Quality of Life", 0):
+                            if 5 in valid: return [5]
+                
+                # 2. THE INDUSTRIAL CAP: Never spend more than 40% of AP on Production in one turn
+                # unless everything else is perfect.
+                if avail > 0 and 2 in valid:
+                    prod_invested = getattr(wrapped_env, '_current_action_dict', {}).get("Production", 0)
+                    total_ap_start = V_real[9] + prod_invested + getattr(wrapped_env, '_current_action_dict', {}).get("Sanitation", 0) # Approx
+                    if prod_invested >= max(2, total_ap_start // 2.5):
+                        if 2 in valid: valid.remove(2) # Soft cap
             
             # HARD MASKING: Only remove Action 0 if there's SOMETHING ELSE to do
             if avail > 0 and 0 in valid and len(valid) > 1:
@@ -185,11 +215,14 @@ class SovereignMCTS:
                     d_curr = dst
                     while d_curr is not None:
                         if hasattr(d_curr, '_current_action_dict'):
-                            # SYNC FOUND!
+                            # SYNC FOUND — copy all wrapper state including direction flags
                             d_curr._available_action_points = int(s_curr._available_action_points)
                             d_curr._available_extra_points = int(s_curr._available_extra_points)
                             for key in s_curr._current_action_dict:
                                 d_curr._current_action_dict[key] = s_curr._current_action_dict[key]
+                            # FIX: sync direction flags so MCTS sees the same action constraints
+                            d_curr._production_change_direction = s_curr._production_change_direction
+                            d_curr._population_extra_change_direction = s_curr._population_extra_change_direction
                             return True
                         d_curr = getattr(d_curr, 'env', None)
                 s_curr = getattr(s_curr, 'env', None)
