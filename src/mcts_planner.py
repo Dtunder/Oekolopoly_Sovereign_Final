@@ -93,6 +93,17 @@ def guided_rollout_wrapper(self_wrapper):
                 total_reward += 10000
                 rounds_played += 1  # FIX: only increment round counter when round ends
 
+                # Maximize the Balance Numerator in the Rollout:
+                # boxD is V[3] mapped, politics is V[7].
+                # We want to reward high QoL and high Politics proportionally.
+                if hasattr(temp_env, 'clip'):
+                    boxD_est = temp_env.clip(3) # Get clipped QoL to approximate boxD
+                else:
+                    boxD_est = V_after[3]
+                politics_est = V_after[7]
+                balance_numerator_est = (boxD_est * 3 + politics_est) * 10
+                total_reward += balance_numerator_est
+
             d_done = term or trunc
 
         # SURVIVAL MAXIMIZATION: Reward progress and apply hyperbolic penalty
@@ -178,6 +189,12 @@ class SovereignMCTS:
                         if last_actions.get("Production", 0) > last_actions.get("Quality of Life", 0):
                             if 5 in valid: return [5]
                 
+                # 4. POLITICAL RECOVERY PROTOCOL (Anti-Collapse Guard):
+                # If Politics is drifting low, we force QoL investment to boost the mood.
+                if avail > 0 and V_real[7] < 2:
+                    if 5 in valid:
+                        return [5] # Direct all available action points to QoL until politics is stabilized
+
                 # 2. THE INDUSTRIAL CAP: Never spend more than 40% of AP on Production in one turn
                 # unless everything else is perfect.
                 if avail > 0 and 2 in valid:
